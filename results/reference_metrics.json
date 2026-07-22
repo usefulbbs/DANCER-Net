@@ -1,0 +1,31 @@
+{
+  "historical_single_run_current_architecture": {
+    "20_mm": {
+      "mae": 0.7036475220414411,
+      "r2": 0.9358974874574734,
+      "rmse": 1.0970791265971787
+    },
+    "25_mm": {
+      "mae": 0.9238263884099419,
+      "r2": 0.8947435350878234,
+      "rmse": 1.405804133389188
+    }
+  },
+  "manuscript_table_r2": {
+    "20_mm": 0.9357,
+    "25_mm": 0.8947
+  },
+  "verified_fresh_training_seed42": {
+    "20_mm": {
+      "mae": 0.6987348043784263,
+      "r2": 0.9357159240298863,
+      "rmse": 1.098631706928458
+    },
+    "25_mm": {
+      "mae": 0.9238263884099419,
+      "r2": 0.8947435350878234,
+      "rmse": 1.405804133389188
+    }
+  },
+  "note": "The verified fresh-training values use seed 42 and the legacy MainRun_all_2 index protocol. Use the leakage-free protocol for new scientific comparisons."
+}
