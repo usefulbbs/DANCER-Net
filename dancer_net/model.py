@@ -222,5 +222,4 @@ class DANCERNet(nn.Module):
         return 0, reg_output, domain_output, domain_feature.view(x17.size(0), -1)
 
 
-# Backward-compatible name used by the original training script.
 Unet = DANCERNet

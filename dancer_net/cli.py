@@ -26,6 +26,7 @@ from .model import DANCERNet
 
 
 LOGGER = logging.getLogger("dancer_net")
+SPLIT_PROTOCOL = "sample-disjoint"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,12 +41,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--target-distance", type=int, default=25, choices=(20, 25)
-    )
-    parser.add_argument(
-        "--protocol",
-        choices=("leakage-free", "legacy"),
-        default="leakage-free",
-        help="Use leakage-free evaluation or reproduce the original index behavior.",
     )
     parser.add_argument("--preprocessing", choices=("snv", "raw"), default="snv")
     parser.add_argument("--seed", type=int, default=42)
@@ -239,14 +234,27 @@ def create_run_dir(args: argparse.Namespace) -> Path:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         name = (
             f"{timestamp}-target{args.target_distance}-"
-            f"{args.protocol}-seed{args.seed}"
+            f"{SPLIT_PROTOCOL}-seed{args.seed}"
         )
     return args.output_dir / name
 
 
 def validate_args(args: argparse.Namespace) -> None:
-    if args.evaluate_only and args.checkpoint_dir is None:
-        raise ValueError("--evaluate-only requires --checkpoint-dir")
+    if args.evaluate_only:
+        if args.checkpoint_dir is None:
+            raise ValueError("--evaluate-only requires --checkpoint-dir")
+        config_path = args.checkpoint_dir / "config.json"
+        if not config_path.is_file():
+            raise ValueError(f"Checkpoint evaluation requires training configuration: {config_path}")
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        expected = {
+            "protocol": SPLIT_PROTOCOL,
+            "seed": args.seed,
+            "preprocessing": args.preprocessing,
+        }
+        for key, value in expected.items():
+            if config.get(key) != value:
+                raise ValueError(f"Checkpoint {key} must be {value!r}: {config_path}")
     if args.epochs <= 0:
         raise ValueError("--epochs must be positive")
     if args.alpha_schedule_epochs <= 0:
@@ -263,6 +271,7 @@ def run(args: argparse.Namespace) -> Tuple[Dict[str, float], Path]:
         key: str(value) if isinstance(value, Path) else value
         for key, value in vars(args).items()
     }
+    config["protocol"] = SPLIT_PROTOCOL
     (run_dir / "config.json").write_text(
         json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -271,18 +280,12 @@ def run(args: argparse.Namespace) -> Tuple[Dict[str, float], Path]:
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available.")
     frames = load_distance_frames(args.data_dir, args.seed)
-    folds = make_folds(len(frames[5]), args.seed, args.protocol)
+    folds = make_folds(len(frames[5]), args.seed)
     overlap = split_overlap_report(frames, folds)
     pd.DataFrame(overlap).to_csv(run_dir / "split_audit.csv", index=False)
-    max_overlap = max(row["train_test_overlap"] for row in overlap)
-    if max_overlap:
-        LOGGER.warning(
-            "Protocol '%s' has train/test sample overlap (maximum %d IDs per fold).",
-            args.protocol,
-            max_overlap,
-        )
-    else:
-        LOGGER.info("Split audit passed: no train/test sample-ID overlap.")
+    if any(row["train_test_overlap"] or row["validation_test_overlap"] for row in overlap):
+        raise RuntimeError("Split audit found sample IDs shared with the test fold.")
+    LOGGER.info("Split audit passed: test sample IDs are disjoint from training and validation.")
 
     regression_loss = nn.MSELoss()
     domain_loss = nn.CrossEntropyLoss()
@@ -412,7 +415,7 @@ def run(args: argparse.Namespace) -> Tuple[Dict[str, float], Path]:
     )
     result = {
         "target_distance_mm": args.target_distance,
-        "protocol": args.protocol,
+        "protocol": SPLIT_PROTOCOL,
         "preprocessing": args.preprocessing,
         "seed": args.seed,
         **metrics,

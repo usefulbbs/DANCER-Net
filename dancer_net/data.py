@@ -1,4 +1,4 @@
-"""Data loading and cross-validation protocols for DANCER-Net."""
+"""Data loading and sample-disjoint cross-validation for DANCER-Net."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +13,7 @@ from sklearn.preprocessing import StandardScaler
 DISTANCES = (5, 10, 15, 20, 25)
 SOURCE_DISTANCES = (5, 10, 15)
 DOMAIN_LABELS = {5: 0, 10: 1, 15: 2, 20: 3, 25: 3}
-LEGACY_PATHS = {
+NESTED_DATA_PATHS = {
     5: Path("source1/S2_05.csv"),
     10: Path("source2/S2_10.csv"),
     15: Path("source3/S2_15.csv"),
@@ -54,7 +54,7 @@ class PreparedFold:
 
 def resolve_data_path(data_dir: Path, distance: int) -> Path:
     candidates = (
-        data_dir / LEGACY_PATHS[distance],
+        data_dir / NESTED_DATA_PATHS[distance],
         data_dir / f"{distance}mm.csv",
         data_dir / f"S2_{distance:02d}.csv",
     )
@@ -105,31 +105,19 @@ def _split_three(indices: np.ndarray, use_round: bool) -> List[np.ndarray]:
 def make_folds(
     n_samples: int,
     seed: int,
-    protocol: str,
+    *,
     outer_splits: int = 5,
     inner_splits: int = 10,
 ) -> List[FoldIndices]:
-    """Create the original or leakage-free sample index protocol.
-
-    ``legacy`` reproduces MainRun_all_2.py, including its direct use of inner
-    split positions. ``leakage-free`` maps those positions back through the
-    outer training indices before selecting rows.
-    """
-
-    if protocol not in {"legacy", "leakage-free"}:
-        raise ValueError("protocol must be 'legacy' or 'leakage-free'")
+    """Create folds with disjoint training, validation, and test sample IDs."""
 
     outer = KFold(n_splits=outer_splits, shuffle=True, random_state=seed)
     inner = KFold(n_splits=inner_splits, shuffle=True, random_state=seed)
     folds = []
     for fold, (train_val_idx, test_idx) in enumerate(outer.split(range(n_samples))):
         train_pos, val_pos = next(inner.split(train_val_idx))
-        if protocol == "leakage-free":
-            train_idx = train_val_idx[train_pos]
-            val_idx = train_val_idx[val_pos]
-        else:
-            train_idx = train_pos
-            val_idx = val_pos
+        train_idx = train_val_idx[train_pos]
+        val_idx = train_val_idx[val_pos]
 
         train_parts = _split_three(train_idx, use_round=False)
         val_parts = _split_three(val_idx, use_round=True)
@@ -163,7 +151,7 @@ def pad_spectra(data: np.ndarray, target_length: int = 128) -> np.ndarray:
 
 
 def _features(frame: pd.DataFrame, indices: Iterable[int]) -> np.ndarray:
-    # After indexing by "number", the original code uses columns 14 onward.
+    # Spectral channels start at column 14 after indexing by "number".
     values = frame.iloc[np.asarray(indices), 14:141].to_numpy(dtype=np.float64)
     if values.shape[1] != 125:
         raise ValueError(

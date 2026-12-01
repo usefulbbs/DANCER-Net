@@ -20,10 +20,10 @@ The model has 13,252,808 trainable parameters.
 
 ## Installation
 
-Python 3.9 and CUDA 11.7 were used for the archived experiments.
+The reference runs used Python 3.10 and PyTorch 2.0.1 with CUDA 11.7.
 
 ```bash
-conda create -n dancer-net python=3.9 -y
+conda create -n dancer-net python=3.10 -y
 conda activate dancer-net
 pip install -r requirements.txt
 ```
@@ -31,18 +31,20 @@ pip install -r requirements.txt
 See [`data/README.md`](data/README.md) for the expected CSV layout. No data is
 tracked by this repository.
 
-## Recommended evaluation
+## Sample-disjoint evaluation
 
-The default protocol correctly maps the inner split positions through the
-outer training indices, so train and test sample IDs are disjoint:
+Each of the five outer folds holds out physical sample IDs for testing. The
+validation subset is selected from the outer training IDs. Training,
+validation, and test IDs are mutually exclusive within each fold. Each source
+sample contributes one spectrum from 5, 10, or 15 mm. The same held-out IDs
+are evaluated separately at 20 mm and 25 mm.
 
 ```bash
-python audit_split.py --data-dir /path/to/data --protocol leakage-free
+python audit_split.py --data-dir /path/to/data
 
 python train.py \
   --data-dir /path/to/data \
   --target-distance 20 \
-  --protocol leakage-free \
   --seed 42
 ```
 
@@ -50,45 +52,17 @@ Run the same command with `--target-distance 25` for the 25 mm target domain.
 Each run writes its configuration, split audit, fold checkpoints, predictions,
 and aggregate metrics under `outputs/`.
 
-## Legacy manuscript reproduction
-
-The original `MainRun_all_2.py` used inner-fold positions directly on the
-complete shuffled table. At seed 42, this creates 174-208 overlapping
-train/test sample IDs per fold. The `legacy` option is provided only to make
-that historical behavior auditable:
-
-```bash
-python train.py \
-  --data-dir /path/to/data \
-  --target-distance 20 \
-  --protocol legacy \
-  --seed 42
-```
-
-The manuscript table reports R2 values of 0.9357 at 20 mm and 0.8947 at 25 mm.
-A fresh deterministic run of this repository with seed 42 produced 0.935716
-and 0.894744, respectively, which reproduce both reported values at four
-decimal places. The metrics are computed from predictions and are not embedded
-as constants in the training code. See
-[`results/reference_metrics.json`](results/reference_metrics.json).
-
-For command compatibility, `MainRun_all_2.py` translates the original
-`--test_target` argument and selects `legacy` unless a protocol is specified:
-
-```bash
-python MainRun_all_2.py --test_target 25 --seed 42
-```
-
 ## Evaluate existing fold checkpoints
 
-Five checkpoints named `last_result0.pth` through `last_result4.pth` can be
-evaluated without retraining:
+Use a training output directory containing its `config.json` and five
+checkpoints named `last_result0.pth` through `last_result4.pth`. Evaluation
+checks that the training configuration used the sample-disjoint split and
+matches the requested seed and preprocessing.
 
 ```bash
 python train.py \
   --data-dir /path/to/data \
   --target-distance 25 \
-  --protocol legacy \
   --checkpoint-dir /path/to/checkpoints \
   --evaluate-only
 ```
@@ -99,5 +73,6 @@ python train.py \
 pytest -q
 ```
 
-The tests check the public model parameter count, output shapes, and both
-cross-validation index protocols.
+The tests check the model parameter count and output shapes, the separation
+of training, validation, and test IDs, and complete test coverage across five
+folds.
